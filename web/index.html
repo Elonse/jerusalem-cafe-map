@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{TITLE}} · {{SUBTITLE}}</title>
+<meta name="description" content="{{DESCRIPTION}}">
+<meta property="og:title" content="{{TITLE}} · {{SUBTITLE}}">
+<meta property="og:description" content="{{DESCRIPTION}}">
+<meta name="theme-color" content="#1B2440">
+<link rel="icon" href="assets/logo.jpg">
+<link rel="preload" href="fonts/ibm-plex-sans-hebrew-hebrew-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="style.css?v={{VERSION}}">
+</head>
+<body>
+
+<div id="map" aria-label="מפת בתי הקפה"></div>
+
+<div class="metric" id="metric" role="group" aria-label="לפי מה לצבוע את המפה"></div>
+
+<div class="tools">
+  <button id="locate" title="המיקום שלי" aria-label="המיקום שלי">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
+  </button>
+  <div class="zoom">
+    <button id="zoomIn" aria-label="התקרבות"><svg viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg></button>
+    <button id="zoomOut" aria-label="התרחקות"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
+  </div>
+  <button id="home" title="כל העיר" aria-label="כל העיר">
+    <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+  </button>
+</div>
+
+<aside class="sheet" id="sheet" data-at="half" aria-label="הדירוג">
+  <button class="grip" id="grip" aria-label="הגדלה והקטנה של הרשימה"><i></i></button>
+  <header class="brand">
+    <button class="crest" id="crest" aria-label="הלוגו בגדול"><img src="assets/logo.jpg" alt="" width="52" height="52"></button>
+    <div><h1>{{TITLE}}</h1><p>{{SUBTITLE}}</p></div>
+  </header>
+  <nav class="tabs" role="tablist">
+    <button role="tab" id="tab-list" aria-controls="list" aria-selected="true">הדירוג</button>
+    <button role="tab" id="tab-stats" aria-controls="stats" aria-selected="false">מספרים</button>
+    <button role="tab" id="tab-about" aria-controls="about" aria-selected="false">אודות</button>
+  </nav>
+
+  <section id="list" role="tabpanel" aria-labelledby="tab-list">
+    <div class="filters">
+      <label class="search">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/></svg>
+        <input id="search" type="search" placeholder="שם, רחוב או אורח" aria-label="חיפוש">
+      </label>
+      <div class="row">
+        <select id="sort" aria-label="סדר הרשימה">
+          <option value="score">מהגבוה לנמוך</option>
+          <option value="worst">מהנמוך לגבוה</option>
+          <option value="date">מהחדש לישן</option>
+          <option value="near">מהקרוב לרחוק</option>
+          <option value="name">לפי שם</option>
+        </select>
+        <div class="chips" id="chips"></div>
+      </div>
+    </div>
+    <p class="count" id="count" aria-live="polite"></p>
+    <ol class="cafes" id="cafes"></ol>
+  </section>
+  <section id="stats" role="tabpanel" aria-labelledby="tab-stats" hidden></section>
+  <section id="about" role="tabpanel" aria-labelledby="tab-about" hidden></section>
+  <section id="cafe" aria-label="פרטי בית הקפה" hidden></section>
+</aside>
+
+<dialog id="logo"><button aria-label="סגירה"><img src="assets/logo-big.jpg" alt="הלוגו של הדירוג הרשמי" width="480" height="480"></button></dialog>
+<div class="toast" id="toast" role="status"></div>
+<noscript>המפה צריכה JavaScript כדי לעבוד.</noscript>
+
+<script id="data" type="application/json">{{DATA}}</script>
+<script src="vendor/maplibre-gl.js"></script>
+<script src="basemap.js?v={{VERSION}}"></script>
+<script src="app.js?v={{VERSION}}"></script>
+</body>
+</html>
