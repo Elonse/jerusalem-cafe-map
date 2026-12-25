@@ -103,7 +103,7 @@ try{
   map.on("move", () => { if(!queued){ queued = true; requestAnimationFrame(() => { queued = false; declutter(); }); } });
 }catch(e){
   console.error(e);
-  $("#map").innerHTML = '<p class="empty">הדפדפן הזה לא מצליח להציג את המפה. הדירוג עצמו עובד כרגיל.</p>';
+  $("#map").innerHTML = '<p class="empty nomap">הדפדפן הזה לא מצליח להציג את המפה. הדירוג עצמו עובד כרגיל.</p>';
 }
 
 function drawPins(){
@@ -182,8 +182,10 @@ function shownCafes(){
 function drawList(){
   const list = shownCafes(), all = list.length === cafes.length;
   $("#count").textContent = all ? `${cafes.length} מקומות, ${visitsIn(cafes)} ביקורים. מישהו צריך לעשות את זה.` : `${list.length} מתוך ${cafes.length} מקומות`;
+  /* ציון שווה, מקום שווה */
+  const place = i => sort === "score" && i && valueOf(list[i]) === valueOf(list[i - 1]) ? place(i - 1) : i + 1;
   $("#cafes").innerHTML = list.length ? list.map((c, i) => `<li><button data-name="${esc(c.name)}">
-      <span class="at">${i + 1}</span>
+      <span class="at">${place(i)}</span>
       <span><strong>${esc(c.name)}</strong><small>${sort === "near" && me ? `${far(metres(c, me))} ממך` : day(c.visits[0].date)}${c.visits.length > 1 ? `, ${c.visits.length} ביקורים` : ""}</small></span>
       ${badge(valueOf(c))}</button></li>`).join("")
     : `<li class="empty">לא מצאנו. או שעוד לא היינו שם, או שהיינו ומעדיפים לא לדבר על זה.<br><button id="clear">לנקות את הסינון</button></li>`;
@@ -407,8 +409,9 @@ snap("half"); drawPins(); drawAll(); drawAbout();
 const wanted = new URLSearchParams(location.search).get("cafe");
 if(byName(wanted)) choose(byName(wanted), true);
 
+const tidy = list => JSON.stringify(list.map(c => [c.name, c.address, c.visits.map(v => ({...v, notes:v.notes.replace(/\s+/g, " ")}))]).sort((a, b) => a[0] < b[0] ? -1 : 1));
 const live = await loadCafes();
-if(live && JSON.stringify(live.map(c => [c.name, c.visits]).sort()) !== JSON.stringify(savedCafes.map(c => [c.name, c.visits]).sort())){
+if(live && tidy(live) !== tidy(savedCafes)){
   const open = chosen?.name;
   cafes = live; chosen = byName(open) || null;
   drawPins(); drawAll();

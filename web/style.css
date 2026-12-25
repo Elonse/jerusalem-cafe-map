@@ -91,6 +91,7 @@ b,strong{font-weight:600}
 .cafes small{color:var(--soft);font-size:13px;line-height:1.35;display:block}
 .score{display:inline-block;min-width:50px;padding:0 8px;text-align:center;font-weight:600;font-size:15px;line-height:28px;border-radius:7px;background:var(--c);color:var(--k);font-variant-numeric:tabular-nums;direction:ltr}
 .empty{padding:36px 24px;color:var(--soft);text-align:center}
+.nomap{position:absolute;inset:45% 0 auto}
 .empty button,.link{color:var(--navy);font-weight:600;text-decoration:underline;text-underline-offset:3px}
 
 /* כרטיס מקום */
@@ -184,3 +185,13 @@ dialog img{display:block;border-radius:50%;width:min(480px,86vw);height:auto}
   .toast{bottom:auto;top:110px}
 }
 @media (prefers-reduced-motion:reduce){*{transition-duration:.01ms!important}}
+@media (min-width:761px) and (max-width:1000px){:root{--side:348px}}
+/* טלפון לרוחב: פחות כותרת, יותר רשימה */
+@media (min-width:761px) and (max-height:520px){
+  .brand{padding:7px 16px 2px;gap:10px}
+  .crest img{width:34px;height:34px}
+  .brand h1{font-size:17px}.brand p{display:none}
+  .tabs button{padding:4px 12px 7px}
+  .filters{padding-top:9px;gap:7px}.search{height:38px}
+  .tools{bottom:28px;gap:7px}.tools .zoom{display:none}
+}
