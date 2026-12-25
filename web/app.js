@@ -73,11 +73,16 @@ function metres(a, b){
 const far = m => m < 950 ? `${Math.max(50, Math.round(m / 50) * 50)} מ׳` : `${(m / 1000).toFixed(1)} ק״מ`;
 
 /* ---------- מצב ---------- */
-let cafes = savedCafes, metric = "score", sort = "score", query = "", chosen = null, visitAt = 0, me = null, only = new Set();
+let cafes = savedCafes, metric = "score", sort = "score", query = "", chosen = null, visitAt = 0, me = null, only = new Set(), band = null;
+config.bands.forEach((b, i) => document.documentElement.style.setProperty(`--b${i}`, b.color));
 const valueOf = (c, m = metric) => c.visits[0][m];
 const bandOf = v => config.bands.find(b => v >= b.min - 1e-9) || config.bands.at(-1);
-const paint = v => v == null ? "--c:#DDE4EB;--k:#1B2440" : `--c:${bandOf(v).color};--k:${bandOf(v).ink}`;
-const badge = v => `<span class="score" style="${paint(v)}">${fmt(v)}</span>`;
+/* שפת הסימון של כל האתר: נקודה בצבע הציון, ולידה המספר */
+const step = v => v == null ? config.bands.length - 1 : config.bands.indexOf(bandOf(v));
+const dot = v => `<i class="sym s${step(v)}"></i>`;
+const edge = i => i === config.bands.length - 1 ? "#7C8CA3" : "#FFFFFF";
+const AXIS = [5, 9];
+const along = v => Math.min(100, Math.max(0, (v - AXIS[0]) / (AXIS[1] - AXIS[0]) * 100));
 const mean = list => list.reduce((a, b) => a + b, 0) / (list.length || 1);
 const rank = c => 1 + cafes.filter(o => valueOf(o, "score") > valueOf(c, "score")).length;
 const CHIPS = {
@@ -110,17 +115,17 @@ function drawPins(){
   if(!map) return;
   pins.forEach(p => p.marker.remove()); pins.clear();
   const ruler = document.createElement("canvas").getContext("2d");
-  ruler.font = "600 12.5px Plex, Arial";
+  ruler.font = "600 13px Plex, Arial";
   for(const c of cafes){
     const el = document.createElement("div");
     el.className = "pin"; el.tabIndex = 0; el.setAttribute("role", "button");
-    el.innerHTML = `<i class="dot"></i><i class="tag"></i><i class="name">${esc(c.name)}</i>`;
+    el.innerHTML = `<i class="sym"></i><span class="lab"><b></b><em>${esc(c.name)}</em></span>`;
     const marker = new maplibregl.Marker({element:el, anchor:"center"}).setLngLat([c.lng, c.lat]).addTo(map);
     el.setAttribute("aria-label", `${c.name}, ציון ${fmt(valueOf(c, "score"))}`);
     el.addEventListener("click", e => { e.stopPropagation(); choose(c, false); });
     el.addEventListener("keydown", e => { if(e.key === "Enter" || e.key === " "){ e.preventDefault(); choose(c, false); } });
     el.addEventListener("mouseenter", () => heat(c, true)); el.addEventListener("mouseleave", () => heat(c, false));
-    pins.set(c.name, {c, el, marker, wide:ruler.measureText(c.name).width + 8});
+    pins.set(c.name, {c, el, marker, wide:ruler.measureText(c.name).width + 6});
   }
 }
 function paintPins(shown){
@@ -128,37 +133,35 @@ function paintPins(shown){
   pins.forEach(p => {
     const v = valueOf(p.c);
     p.off = !visible.has(p.c.name) && p.c !== chosen;
-    const band = v == null ? config.bands.at(-1) : bandOf(v);
-    p.el.style.setProperty("--c", band.color); p.el.style.setProperty("--k", band.ink);
+    p.el.querySelector(".sym").className = `sym s${step(v)}`;
+    p.r = 8;
     p.el.style.display = p.off ? "none" : "";
-    p.el.querySelector(".tag").textContent = fmt(v);
+    p.el.querySelector("b").textContent = fmt(v);
     p.el.classList.toggle("on", p.c === chosen);
   });
   declutter();
 }
-/* הציון מופיע על סמן רק כשיש לו מקום. הגבוהים מקבלים מקום ראשונים, והשאר נקודות עד שמתקרבים */
+/* מרחוק רואים רק נקודות. כשמתקרבים מופיע הציון ואחריו השם, בצד שבו יש מקום פנוי.
+   הגבוהים בוחרים ראשונים */
 function declutter(){
   if(!map) return;
-  const placed = [], hits = b => placed.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
   const list = [...pins.values()].filter(p => !p.off).map(p => ({p, at:map.project([p.c.lng, p.c.lat])}))
     .sort((a, b) => (b.p.c === chosen) - (a.p.c === chosen) || (valueOf(b.p.c) ?? 0) - (valueOf(a.p.c) ?? 0));
+  const taken = list.map(({p, at}) => { const r = p.r + (p.c === chosen ? 6 : 1); return {p, box:[at.x - r, at.y - r, at.x + r, at.y + r]}; });
+  const free = (b, own) => taken.every(({p, box:o}) => p === own || b[2] < o[0] || b[0] > o[2] || b[3] < o[1] || b[1] > o[3]);
+  const zoom = map.getZoom(), numbers = zoom >= 13.3, near = zoom >= 14.4;
   list.forEach(({p, at}, i) => {
-    const on = p.c === chosen, w = on ? 33 : 23, h = on ? 21 : 14, box = [at.x - w, at.y - h, at.x + w, at.y + h];
-    p.fits = on || !hits(box);
-    if(p.fits) placed.push(box);
-    p.el.classList.toggle("big", p.fits);
-    p.el.style.zIndex = on ? 999 : p.fits ? 500 - i : 1;
-  });
-  list.filter(x => !x.p.fits).forEach(({at}) => placed.push([at.x - 7, at.y - 7, at.x + 7, at.y + 7]));
-  const near = map.getZoom() >= 13.6;
-  list.forEach(({p, at}) => {
-    const on = p.c === chosen, y = on ? 28 : 14, box = [at.x - p.wide / 2, at.y + y, at.x + p.wide / 2, at.y + y + 15];
-    const own = placed.findIndex(o => o[0] < at.x && o[2] > at.x && o[1] < at.y && o[3] > at.y && p.fits);
-    const saved = own < 0 ? null : placed.splice(own, 1)[0];
-    const show = p.fits && (on || (near && !hits(box)));
-    if(saved) placed.push(saved);
-    if(show) placed.push(box);
-    p.el.classList.toggle("named", show);
+    const on = p.c === chosen, gap = p.r + (on ? 8 : 4), num = on ? 44 : 33, tall = on ? 25 : 17;
+    const spots = (w, h) => ({
+      r:[at.x + gap, at.y - h / 2, at.x + gap + w, at.y + h / 2], l:[at.x - gap - w, at.y - h / 2, at.x - gap, at.y + h / 2],
+      t:[at.x - w / 2, at.y - gap - h, at.x + w / 2, at.y - gap], b:[at.x - w / 2, at.y + gap, at.x + w / 2, at.y + gap + h]});
+    const find = (w, h) => Object.entries(spots(w, h)).sort((x, y) => on ? "btrl".indexOf(x[0]) - "btrl".indexOf(y[0]) : 0).find(([, b]) => free(b, p));
+    let named = on || near, spot = named ? find(Math.max(num, p.wide), tall + 15) : null;
+    if(!spot && !on){ named = false; spot = numbers ? find(num, tall) : null; }
+    if(!spot && on) spot = ["b", spots(Math.max(num, p.wide), tall + 15).b];
+    if(spot) taken.push({p:null, box:spot[1]});
+    p.el.className = p.el.className.replace(/ (at-\w|named|shown)/g, "") + (spot ? ` shown at-${spot[0]}${named ? " named" : ""}` : "");
+    p.el.style.zIndex = on ? 999 : 500 - i;
   });
 }
 function heat(c, on){
@@ -170,7 +173,7 @@ const glide = opts => map?.[calm.matches ? "jumpTo" : "flyTo"]({...opts, speed:1
 /* ---------- רשימה ---------- */
 function shownCafes(){
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const list = cafes.filter(c => [...only].every(k => CHIPS[k][1](c)) &&
+  const list = cafes.filter(c => (band == null || step(valueOf(c)) === band) && [...only].every(k => CHIPS[k][1](c)) &&
     words.every(w => `${c.name} ${c.address} ${c.visits.map(v => v.notes).join(" ")}`.toLowerCase().includes(w)));
   const by = {
     score:(a, b) => (valueOf(b) ?? 0) - (valueOf(a) ?? 0), worst:(a, b) => (valueOf(a) ?? 99) - (valueOf(b) ?? 99),
@@ -187,9 +190,9 @@ function drawList(){
   $("#cafes").innerHTML = list.length ? list.map((c, i) => `<li><button data-name="${esc(c.name)}">
       <span class="at">${place(i)}</span>
       <span><strong>${esc(c.name)}</strong><small>${sort === "near" && me ? `${far(metres(c, me))} ממך` : day(c.visits[0].date)}${c.visits.length > 1 ? `, ${c.visits.length} ביקורים` : ""}</small></span>
-      ${badge(valueOf(c))}</button></li>`).join("")
+      <span class="line"><i class="sym s${step(valueOf(c))}" style="right:${along(valueOf(c)).toFixed(1)}%"></i></span><b class="val">${fmt(valueOf(c))}</b></button></li>`).join("")
     : `<li class="empty">לא מצאנו. או שעוד לא היינו שם, או שהיינו ומעדיפים לא לדבר על זה.<br><button id="clear">לנקות את הסינון</button></li>`;
-  $("#clear")?.addEventListener("click", () => { only.clear(); query = $("#search").value = ""; drawAll(); });
+  $("#clear")?.addEventListener("click", () => { only.clear(); band = null; query = $("#search").value = ""; drawAll(); });
   paintPins(list);
 }
 const byName = name => cafes.find(c => c.name === name);
@@ -198,13 +201,22 @@ document.addEventListener("click", e => { if(e.target.closest("[data-name]")) ch
 ["mouseover", "mouseout"].forEach(t => $("#cafes").addEventListener(t, e => { const c = rowOf(e); c && heat(c, t === "mouseover"); }));
 
 function drawControls(){
-  $("#metric").innerHTML = `<div>${Object.entries(METRICS).map(([k, label]) => `<button data-metric="${k}" aria-pressed="${k === metric}">${label}</button>`).join("")}</div>
-    <div class="scale" aria-label="מקרא הצבעים">${[...config.bands].reverse().map((b, i, all) =>
-      `<span style="background:${b.color};color:${b.ink}">${i ? b.min + "+" : "&lt;" + all[1].min}</span>`).join("")}</div>`;
+  $("#metric").innerHTML = Object.entries(METRICS).map(([k, label]) => `<button data-metric="${k}" aria-pressed="${k === metric}">${label}</button>`).join("");
   $("#chips").innerHTML = Object.entries(CHIPS).map(([k, [label]]) =>
     `<button data-only="${k}" aria-pressed="${only.has(k)}">${typeof label === "function" ? label() : label}</button>`).join("");
+  const counts = config.bands.map((_, i) => cafes.filter(c => step(valueOf(c)) === i).length), most = Math.max(...counts);
+  $("#legend").innerHTML = `<p>${metric === "price" ? "מחיר, גבוה זה זול" : METRICS[metric]}</p>` + config.bands.map((b, i, all) => {
+    const last = i === all.length - 1, label = last ? `מתחת ל-${all[i - 1].min}` : `${b.min} ומעלה`;
+    return `<button data-band="${i}" aria-pressed="${band === i}" aria-label="${label}, ${counts[i]} מקומות"><i class="sym s${i}"></i><b>${last ? `<${all[i - 1].min}`.replace("<", "&lt;") : `${b.min}+`}</b><u style="width:${counts[i] / most * 100}%"></u><span>${counts[i]}</span></button>`;
+  }).join("");
 }
-$("#metric").addEventListener("click", e => { const k = e.target.dataset.metric; if(k){ metric = k; drawAll(); $(`[data-metric=${k}]`).focus({preventScroll:true}); } });
+$("#legend").addEventListener("click", e => {
+  const b = e.target.closest("[data-band]"); if(!b) return;
+  band = band === +b.dataset.band ? null : +b.dataset.band;
+  if(chosen) leave();
+  drawAll(); $(`[data-band="${b.dataset.band}"]`).focus({preventScroll:true});
+});
+$("#metric").addEventListener("click", e => { const k = e.target.dataset.metric; if(k){ metric = k; band = null; drawAll(); $(`[data-metric=${k}]`).focus({preventScroll:true}); } });
 $("#chips").addEventListener("click", e => { const k = e.target.dataset.only; if(k){ only.has(k) ? only.delete(k) : only.add(k); drawAll(); $(`[data-only=${k}]`).focus({preventScroll:true}); } });
 $("#search").addEventListener("input", e => { query = e.target.value.trim(); drawList(); });
 $("#search").addEventListener("focus", () => phone.matches && snap("full"));
@@ -239,21 +251,22 @@ function drawCafe(){
     <button class="back" id="back"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>לדירוג</button>
     <h2>${esc(c.name)}</h2>
     ${c.address ? `<p class="where"><span>${esc(c.address)}</span>${me ? `, ${far(metres(c, me))} ממך` : ""}</p>` : ""}
-    <div class="verdict">${badge(v.score)}<p>${esc(bandOf(v.score).verdict)}
+    <div class="verdict"><b class="s${step(v.score)}">${fmt(v.score)}</b><p>${esc(bandOf(v.score).verdict)}
       <small>${latest ? `מקום ${rank(c)} מתוך ${cafes.length}` : "ביקור קודם"}, ${day(v.date)}</small>
       ${before ? `<small class="${change > 0 ? "up" : change < 0 ? "down" : ""}">${change ? `${change > 0 ? "עלה" : "ירד"} ב-${fmt(Math.abs(change))} מהביקור הקודם` : "בדיוק כמו בביקור הקודם"}</small>` : ""}</p></div>
+    ${standing(c, v.score)}
     <div class="acts"><a href="${esc(url)}" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.500C5 14.800 12 21 12 21z"/><circle cx="12" cy="9.500" r="2.300"/></svg>גוגל מפות</a>
       <button id="share"><svg viewBox="0 0 24 24"><path d="M12 15V4M8 7.500 12 3.500l4 4M5 13v6.500h14V13"/></svg>שיתוף</button></div>
-    ${c.visits.length > 1 ? `<h3>חזרנו לוודא</h3><div class="when">${c.visits.map((x, i) => `<button data-visit="${i}" aria-pressed="${i === visitAt}"><b class="num">${fmt(x.score)}</b>${day(x.date)}</button>`).join("")}</div>` : ""}
+    ${c.visits.length > 1 ? `<h3>חזרנו לוודא</h3><div class="when">${c.visits.map((x, i) => `<button data-visit="${i}" aria-pressed="${i === visitAt}">${dot(x.score)}<b class="num">${fmt(x.score)}</b><small>${day(x.date)}</small></button>`).reverse().join("")}</div>` : ""}
     <h3>ממה זה מורכב</h3>
     <div class="marks">${PARTS.map(k => {
       const avg = mean(cafes.map(o => o.visits[0][k]).filter(x => x != null));
-      return `<div class="mark"><span>${METRICS[k]}</span><span class="bar"><i style="width:${(v[k] ?? 0) * 10}%"></i><u style="right:${avg * 10}%"></u></span><b class="num">${fmt(v[k])}</b></div>`;
+      return `<div class="mark"><span>${METRICS[k]}</span><span class="bar"><i style="width:${(v[k] ?? 0) * 10}%"></i><s style="right:${(v[k] ?? 0) * 10}%"></s><u style="right:${avg * 10}%"></u></span><b class="num">${fmt(v[k])}</b></div>`;
     }).join("")}</div>
     <p class="hint"><i></i>הממוצע של כל המקומות. במחיר, גבוה פירושו נעים לכיס.</p>
     ${v.notes ? `<h3>מהפרוטוקול</h3><p class="note">${esc(v.notes)}</p>` : ""}
     <h3>לא רחוק משם</h3>
-    <div class="near">${near.map(([o, m]) => `<button data-name="${esc(o.name)}">${badge(valueOf(o, "score"))}<span>${esc(o.name)}</span><small>${far(m)}</small></button>`).join("")}</div>`;
+    <div class="near">${near.map(([o, m]) => `<button data-name="${esc(o.name)}">${dot(valueOf(o, "score"))}<b class="num">${fmt(valueOf(o, "score"))}</b><span>${esc(o.name)}</span><small>${far(m)}</small></button>`).join("")}</div>`;
   $("#cafe").scrollTop = 0;
 }
 $("#cafe").addEventListener("click", async e => {
@@ -268,6 +281,15 @@ $("#cafe").addEventListener("click", async e => {
     }catch(err){ if(err.name !== "AbortError") toast("לא הצלחנו להעתיק. אפשר להעתיק את הכתובת מהדפדפן"); }
   }
 });
+
+/* איפה המקום עומד בין כולם: כל קו דק הוא מקום אחר */
+function standing(c, score){
+  const x = v => (100 - along(v)) * 3.64;
+  return `<svg class="stand" viewBox="-8 0 380 44" role="img" aria-label="הציון ביחס לכל המקומות"><path d="M0 22H364" stroke="#B9C0CC"/>
+    ${cafes.filter(o => o !== c).map(o => `<path d="M${x(valueOf(o, "score")).toFixed(1)} 15V29" stroke="#8E99AB" stroke-width="1.200" opacity=".7"/>`).join("")}
+    <circle cx="${x(score).toFixed(1)}" cy="22" r="8" fill="${bandOf(score).color}" stroke="#1B2440" stroke-width="2"/>
+    ${[5, 6, 7, 8, 9].map(n => `<text x="${x(n)}" y="43">${n}</text>`).join("")}</svg>`;
+}
 
 /* ---------- מספרים ---------- */
 function drawStats(){
@@ -294,12 +316,61 @@ function drawStats(){
     <h3>שיאים</h3><div class="records">${records.map(([t, x, f]) => `<button data-name="${esc(x.c.name)}"><small>${t}</small><strong>${esc(x.c.name)}</strong><em>${f(x)}</em></button>`).join("")}</div>
     <h3>איפה כולם עומדים</h3>
     <svg class="swarm" viewBox="0 0 ${W} ${H + 24}" role="img" aria-label="פיזור הציונים של כל המקומות">
-      ${dots.map(d => `<circle data-name="${esc(d.c.name)}" cx="${d.x.toFixed(1)}" cy="${(H - d.n * (R * 2 + 1) + R).toFixed(1)}" r="${R}" fill="${bandOf(valueOf(d.c, "score")).color}"><title>${esc(d.c.name)}, ${fmt(valueOf(d.c, "score"))}</title></circle>`).join("")}
+      ${dots.map(d => `<circle data-name="${esc(d.c.name)}" cx="${d.x.toFixed(1)}" cy="${(H - d.n * (R * 2 + 1) + R).toFixed(1)}" r="${R}" fill="${bandOf(valueOf(d.c, "score")).color}" stroke="${step(valueOf(d.c, "score")) === config.bands.length - 1 ? "#7C8CA3" : "#fff"}"><title>${esc(d.c.name)}, ${fmt(valueOf(d.c, "score"))}</title></circle>`).join("")}
       <path d="M0 ${H + 2}H${W}" stroke="#CDD2DC"/>
       ${Array.from({length:10 - lo}, (_, i) => `<text x="${X(lo + i)}" y="${H + 19}">${lo + i}</text>`).join("")}
     </svg>
     <p class="hint">כל נקודה היא מקום, לפי הביקור האחרון. לחיצה פותחת אותו.</p>
+    ${strips()}
+    ${worth()}
+    ${diary(all)}
     <h3>ביקורים בשנה</h3><div class="years">${Object.keys(years).sort().map(y => `<div><span>${y}</span><i style="width:${years[y] / most * 100}%"></i><b>${years[y]}</b></div>`).join("")}</div>`;
+}
+/* פיזור כל מדד: כל מקום הוא נקודה, שלוש בשורה */
+function strips(){
+  const X = v => 352 - (v - 1) / 9 * 340, D = 5.8;
+  let y = 0;
+  const rows = PARTS.map(k => {
+    const seen = {}, list = cafes.filter(c => c.visits[0][k] != null), avg = mean(list.map(c => c.visits[0][k]));
+    const dots = [...list].sort((a, b) => a.visits[0][k] - b.visits[0][k]).map(c => { const v = c.visits[0][k], n = seen[v] = (seen[v] ?? -1) + 1; return {c, v, n}; });
+    const high = (Math.floor(Math.max(...Object.values(seen)) / 3) + 1) * D, base = y + Math.max(high, 26) + 26;
+    y = base + 4;
+    return `<text class="t" x="364" y="${base - Math.max(high, 26) - 8}">${METRICS[k]}</text><path d="M4 ${base}H360" stroke="#CDD2DC"/>
+      ${dots.map(({c, v, n}) => `<circle data-name="${esc(c.name)}" cx="${(X(v) + ([0, -1, 1][n % 3]) * D).toFixed(1)}" cy="${(base - 4 - Math.floor(n / 3) * D).toFixed(1)}" r="2.600" fill="#1B2440"><title>${esc(c.name)}, ${fmt(v)}</title></circle>`).join("")}
+      <path d="M${X(avg).toFixed(1)} ${base - Math.max(high, 26) - 2}V${base + 4}" stroke="#D4AF37" stroke-width="2.500"/><text class="g" x="${X(avg).toFixed(1)}" y="${base - Math.max(high, 26) - 8}">${avg.toFixed(1)}</text>`;
+  }).join("");
+  return `<h3>במה אנחנו נדיבים</h3><svg class="plot" viewBox="0 0 364 ${(y + 16).toFixed(0)}" role="img" aria-label="פיזור הציונים בכל מדד">${rows}
+    ${[1, 4, 7, 10].map(n => `<text x="${X(n)}" y="${(y + 13).toFixed(0)}">${n}</text>`).join("")}</svg>
+    <p class="hint">כל נקודה היא מקום. הקו הזהוב הוא הממוצע.</p>`;
+}
+/* מחיר מול איכות */
+function worth(){
+  const list = cafes.filter(c => c.visits[0].price != null && c.visits[0].coffee != null && c.visits[0].croissant != null)
+    .map(c => ({c, p:c.visits[0].price, q:(c.visits[0].coffee + c.visits[0].croissant) / 2}));
+  const lo = Math.floor(Math.min(...list.map(d => d.q))), X = p => 354 - (p - 1) / 9 * 326, Y = q => 214 - (q - lo) / (10 - lo) * 196;
+  const mp = mean(list.map(d => d.p)), mq = mean(list.map(d => d.q)), sum = f => list.reduce((n, d) => n + f(d), 0);
+  const link = sum(d => (d.p - mp) * (d.q - mq)) / Math.sqrt(sum(d => (d.p - mp) ** 2) * sum(d => (d.q - mq) ** 2));
+  const say = link < -.3 ? "כן. מי שמשלם יותר, מקבל יותר." : link < -.1 ? "קצת. לא מספיק כדי להרגיש טוב עם החשבון." : link < .1 ? "לא. אין שום קשר, בדקנו." : "להפך. הזולים אפילו טובים יותר.";
+  return `<h3>יקר יותר, טוב יותר?</h3><p class="say">${say}</p><svg class="plot" viewBox="0 0 364 246" role="img" aria-label="מחיר מול איכות הקפה והמאפה">
+    <path d="M28 ${Y(mq).toFixed(1)}H354M${X(mp).toFixed(1)} 14V214" stroke="#D4AF37" stroke-dasharray="3 4"/><path d="M28 14V214H354" fill="none" stroke="#CDD2DC"/>
+    ${list.map(d => `<circle data-name="${esc(d.c.name)}" cx="${X(d.p).toFixed(1)}" cy="${Y(d.q).toFixed(1)}" r="5.500" fill="${bandOf(valueOf(d.c, "score")).color}" stroke="${edge(step(valueOf(d.c, "score")))}" fill-opacity=".9"><title>${esc(d.c.name)}</title></circle>`).join("")}
+    <text class="t" x="354" y="236">יקר</text><text x="191" y="236">מחיר</text><text class="e" x="28" y="236">זול</text>
+    <text x="13" y="24">טוב</text><text x="13" y="212">פחות</text></svg>
+    <p class="hint">איכות היא הממוצע של הקפה והמאפה. לחיצה על נקודה פותחת את המקום.</p>`;
+}
+/* יומן: כל ביקור הוא נקודה בחודש שלו */
+function diary(all){
+  const years = [...new Set(all.map(x => x.v.date.slice(0, 4)))].sort(), months = ["ינו", "פבר", "מרץ", "אפר", "מאי", "יוני", "יולי", "אוג", "ספט", "אוק", "נוב", "דצמ"];
+  const X = m => 364 - 46 - m * 27.200, most = y => Math.max(1, ...months.map((_, m) => all.filter(x => x.v.date.startsWith(`${y}-${String(m + 1).padStart(2, "0")}`)).length));
+  let y0 = 20;
+  const rows = years.map(y => {
+    const high = most(y) * 13 + 12, base = y0 + high - 10; y0 += high;
+    return `<text class="t" x="364" y="${base + 4}">${y}</text><path d="M4 ${base + 8}H${X(0) + 12}" stroke="#E3E5EA"/>` + months.map((_, m) =>
+      all.filter(x => x.v.date.startsWith(`${y}-${String(m + 1).padStart(2, "0")}`)).sort((a, b) => a.v.date.localeCompare(b.v.date)).map((x, n) =>
+        `<circle data-name="${esc(x.c.name)}" cx="${X(m).toFixed(1)}" cy="${base - n * 13}" r="5.300" fill="${bandOf(x.v.score).color}" stroke="${edge(step(x.v.score))}"><title>${esc(x.c.name)}, ${day(x.v.date)}</title></circle>`).join("")).join("");
+  }).join("");
+  return `<h3>היומן</h3><svg class="plot" viewBox="0 0 364 ${y0 + 4}" role="img" aria-label="כל הביקורים לפי חודש">${months.map((m, i) => `<text x="${X(i)}" y="12">${m}</text>`).join("")}${rows}</svg>
+    <p class="hint">כל נקודה היא ביקור, בצבע הציון שלו.</p>`;
 }
 function drawAbout(){
   const a = config.about, tone = ["#1B2440", "#4C6A8F", "#8A6A0B", "#5B6477"];
@@ -309,7 +380,7 @@ function drawAbout(){
     <h3>איך נקבע הציון</h3><p>כל ביקור מקבל ארבעה ציונים מ-1 עד 10, והציון הסופי הוא ממוצע משוקלל שלהם.</p>
     <div class="weights">${PARTS.map((k, i) => `<span style="flex:${config.weights[k]};background:${tone[i]}">${METRICS[k]}<small>${config.weights[k]}%</small></span>`).join("")}</div>
     <h3>איך קוראים את הצבעים</h3><ul class="bands">${config.bands.map((b, i, all) =>
-      `<li><span class="score" style="background:${b.color};color:${b.ink}">${i === all.length - 1 ? `עד ${all[i - 1].min}` : `${b.min}+`}</span>${esc(b.verdict)}</li>`).join("")}</ul>
+      `<li><i class="sym s${i}"></i><b>${i === all.length - 1 ? `עד ${all[i - 1].min}` : b.min}</b>${esc(b.verdict)}</li>`).join("")}</ul>
     <p class="hint">הצבע במפה הוא של הביקור האחרון, לא של הממוצע. מקומות משתפרים, מקומות מידרדרים.</p>`;
 }
 
